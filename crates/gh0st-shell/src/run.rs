@@ -3057,9 +3057,28 @@ impl Shell {
 
     /// An app in front asked, over the link, for app `name`.
     fn open_request(&mut self, name: &str) {
-        let Some(app) = self.apps.iter().find(|a| a.answers_to(name)) else {
-            self.toast(format!("Can't find {name}"));
-            return;
+        // An app hidden from home still opens by name, so a launcher or
+        // folder app can open the apps it holds. It joins the openers,
+        // which open_over_front searches, until the next rescan.
+        let hidden = || {
+            apps::scan_all(&self.dirs, &self.config, &self.pins, gh0st_core::desktop::is_executable)
+                .into_iter()
+                .find(|a| !a.shown && a.answers_to(name))
+        };
+        let app = match self.apps.iter().find(|a| a.answers_to(name)) {
+            Some(a) => a.clone(),
+            None => match hidden() {
+                Some(a) => {
+                    if !self.openers.iter().any(|o| o.file == a.file) {
+                        self.openers.push(a.clone());
+                    }
+                    a
+                }
+                None => {
+                    self.toast(format!("Can't find {name}"));
+                    return;
+                }
+            },
         };
         let front = self.tasks.front().map(|t| t.id.clone());
         if front.is_some() && front.as_deref() != Some(app.file.as_str()) && self.pending.is_none()
